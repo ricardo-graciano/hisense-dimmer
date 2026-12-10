@@ -1,0 +1,9 @@
+{
+  "functions": [{
+    "source": "functions",
+    "codebase": "hisense-dimmer",
+    "runtime": "python313",
+    "ignore": ["venv", ".venv", "tests", ".env*", ".secret*", "**/__pycache__/**", "*.log"]
+  }],
+  "emulators": {"functions": {"host": "127.0.0.1", "port": 5001}, "ui": {"enabled": false}}
+}

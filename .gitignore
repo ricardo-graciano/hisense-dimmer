@@ -1,0 +1,17 @@
+.env*
+.secret*
+venv/
+.venv/
+__pycache__/
+.pytest_cache/
+.firebase/
+*-debug.log*
+referencia-privada.json
+.firebaserc
+functions/device.sha256
+.private/
+CONFIGURACAO-LOCAL.md
+*.command
+*.shortcut
+*.jsonl
+.DS_Store
