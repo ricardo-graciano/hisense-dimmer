@@ -6,6 +6,8 @@ __pycache__/
 .pytest_cache/
 .firebase/
 *-debug.log*
+private-reference.json
+# Private files from earlier installations
 referencia-privada.json
 .firebaserc
 functions/device.sha256

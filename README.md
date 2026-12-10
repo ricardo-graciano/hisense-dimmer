@@ -1,14 +1,14 @@
 # Hisense Dimmer
 
-API em Python 3.13 para acender e apagar o display do ar-condicionado Hisense AS-09TW2RLDTT00 pelo iPhone. Um atalho da Siri faz um POST autenticado para uma Cloud Function de 2ª geração, que envia a propriedade `t_dimmer` pela biblioteca não oficial [connectlife](https://github.com/oyvindwe/connectlife).
+Turn the display light on a Hisense AS-09TW2RLDTT00 air conditioner on or off from an iPhone. A Siri shortcut sends an authenticated HTTPS request to a second-generation Firebase Cloud Function. The function runs Python 3.13 and sets the `t_dimmer` property through the unofficial [ConnectLife library](https://github.com/oyvindwe/connectlife).
 
-## Compatibilidade
+## Device compatibility
 
-Os testes físicos em uma unidade com tipo `009` e feature `105` confirmaram que o texto `"1"` acende o display e `"0"` apaga. Cada valor foi testado com o display inicialmente aceso e apagado. A unidade não informa `t_dimmer` entre suas propriedades de leitura. HTTP 200 indica que o gateway aceitou o comando. Outras variantes podem interpretar os valores de forma diferente. [Relato sobre a variante 009-128](https://github.com/oyvindwe/connectlife-ha/issues/625)
+Physical tests on a unit with device type `009` and feature code `105` confirmed that the string `"1"` turns the display light on and `"0"` turns it off. Both commands were tested with the light initially on and initially off. The unit does not report `t_dimmer` in its status, so an HTTP 200 response confirms that the gateway accepted the command. Other variants can use the values in reverse. [Test results for variant 009-128](https://github.com/oyvindwe/connectlife-ha/issues/625)
 
-## Preparar e testar
+## Local setup and tests
 
-Na raiz do repositório, em macOS ou Linux, execute:
+From the repository root on macOS or Linux, create a virtual environment and run the test suite.
 
 ```sh
 python3.13 -m venv functions/venv
@@ -17,56 +17,60 @@ python -m pip install -r functions/requirements.txt pytest
 python -m pytest -q
 ```
 
-Os testes automatizados usam um cliente simulado. Para identificar sua própria unidade, rode `python descoberta.py`. Informe as credenciais no prompt e confira o modelo, o nome e o cômodo antes de selecionar. O inventário e a referência com o Device ID e o PUID ficam em `.private/diagnosticos/`. Para o teste físico, execute `python teste_fisico.py` com o display visível. Cada envio exige confirmação.
+The automated tests use a mock client. To identify and verify your own unit:
 
-Depois de validar os comandos na sua unidade, gere a referência do deploy na raiz do repositório, com o ambiente virtual ativo:
+1. Run `python discovery.py` and enter your ConnectLife credentials at the prompts. Match the device name and room in the app to the model on the unit's label before selecting it. Discovery saves the inventory and a private reference containing the device ID and PUID under `.private/diagnostics/` by default. Use `HISENSE_DIAGNOSTICS` to choose another directory.
+2. With the display in view, run `python display_test.py`. Record whether the light is on or off before and after each command. Type `send` to authorize each individual write.
+3. After confirming both commands on your unit, generate the device identity hash from the repository root with the virtual environment active.
 
 ```sh
 PYTHONPATH=functions python - <<'PY'
-import json
 from pathlib import Path
+
+from discovery import diagnostics_directory, read_reference
 from services.device_registry import identity_digest
 
-references = list(Path(".private/diagnosticos").glob("leitura-*/referencia-privada.json"))
-if len(references) != 1:
-    raise SystemExit("É preciso identificar uma única referência antes de continuar.")
-device = json.loads(references[0].read_text())
+device = read_reference(diagnostics_directory())
 pin = identity_digest(device["deviceId"], device["puid"])
 Path("functions/device.sha256").write_text(pin + "\n")
 PY
 ```
 
-A função valida esse hash e a variante contra o inventário da conta a cada comando. Para cadastrar outra unidade, repita a identificação e o teste físico antes de substituir o hash e republicar.
+For each command, the function checks the hash and the expected variant against the account inventory. To switch units, repeat discovery and physical verification before replacing the hash and redeploying.
 
-## Deploy no Firebase
+## Firebase deployment
 
-Use um projeto Firebase com faturamento Blaze ativo. Na configuração incluída, a região é São Paulo, com zero instâncias mínimas, uma máxima e concorrência um. Configure um alerta de orçamento de acordo com o uso esperado. [Documentação do Firebase](https://firebase.google.com/docs/functions/get-started)
+Use a Firebase project with the Blaze plan active. The included configuration uses the São Paulo region (`southamerica-east1`), scales from zero to one instance, and handles one request per instance at a time. Set a budget alert for your expected usage. [Firebase deployment guide](https://firebase.google.com/docs/functions/get-started)
 
-1. Com a CLI do Firebase instalada, execute `firebase login` e `firebase use --add` para selecionar seu projeto.
-2. No IAM do projeto, crie a conta de serviço `hisense-dimmer@SEU_PROJETO.iam.gserviceaccount.com`. A identidade que publica a função precisa poder utilizar essa conta.
-3. Cadastre os três secrets abaixo pelos prompts da CLI. Para `API_ACCESS_TOKEN`, use um valor aleatório longo. Conceda à conta de execução o papel `roles/secretmanager.secretAccessor` em cada um dos três secrets.
-4. Com `functions/device.sha256` presente e os testes passando, publique a função.
+1. Install the Firebase CLI, then run `firebase login` and `firebase use --add` to select your project.
+2. In the project's IAM settings, create the runtime service account `hisense-dimmer@YOUR_PROJECT_ID.iam.gserviceaccount.com`. The identity deploying the function needs permission to use that account.
+3. Store the following secrets using the CLI prompts. Use a long, randomly generated value for `API_ACCESS_TOKEN`. Grant the runtime service account the `roles/secretmanager.secretAccessor` role on each secret.
 
-```sh
-firebase functions:secrets:set CONNECTLIFE_EMAIL
-firebase functions:secrets:set CONNECTLIFE_PASSWORD
-firebase functions:secrets:set API_ACCESS_TOKEN
-firebase deploy --only functions:hisense-dimmer:hisense_display
-```
+   ```sh
+   firebase functions:secrets:set CONNECTLIFE_EMAIL
+   firebase functions:secrets:set CONNECTLIFE_PASSWORD
+   firebase functions:secrets:set API_ACCESS_TOKEN
+   ```
 
-## API
+4. With `functions/device.sha256` in place and the tests passing, deploy the function.
 
-Acrescente o caminho ao URL HTTPS da função informado pelo deploy.
+   ```sh
+   firebase deploy --only functions:hisense-dimmer:hisense_display
+   ```
 
-| Método | Caminho | Autenticação | Resultado |
+## HTTP API
+
+Append the path to the function's HTTPS URL from the deployment output.
+
+| Method | Path | Authentication | Result |
 |---|---|---|---|
-| GET | `/health` | Pública | Retorna `{"status":"ok"}` sem consultar o aparelho |
-| GET | `/devices` | Bearer | Confere a unidade autorizada e retorna seu modelo |
-| POST | `/dimmer/off` | Bearer | Apaga o display |
-| POST | `/dimmer/on` | Bearer | Acende o display |
+| GET | `/health` | Public | Returns `{"status":"ok"}` without contacting the device |
+| GET | `/devices` | Bearer token | Verifies the configured unit and returns its model |
+| POST | `/dimmer/off` | Bearer token | Requests that the display light turn off |
+| POST | `/dimmer/on` | Bearer token | Requests that the display light turn on |
 
-Os POSTs aceitam corpo vazio ou um objeto JSON sem campos. O cliente não escolhe o aparelho. A função rejeita parâmetros na URL e devolve `401` quando o token é inválido.
+Both POST endpoints accept an empty body or an empty JSON object (`{}`). The function selects the device from its internal configuration and rejects query parameters. A missing or invalid bearer token returns HTTP 401.
 
-## Atalhos e Siri
+## Apple Shortcuts and Siri
 
-Para acrescentar o comando a uma rotina existente, edite-a no app Atalhos. Adicione **Obter Conteúdo do URL**, use o endereço da função seguido de `/dimmer/off` e escolha **POST**. No cabeçalho `Authorization`, informe `Bearer`, um espaço e seu token pessoal. Em **Corpo da solicitação**, selecione **JSON** e deixe a lista sem campos. Use `/dimmer/on` para acender o display.
+To add the command to an existing routine, open it in the Shortcuts app and add **Get Contents of URL**. Enter the function URL followed by `/dimmer/off` and select **POST**. Set the `Authorization` header to `Bearer` followed by a space and your token. Under **Request Body**, choose **JSON** and leave the field list empty. Use `/dimmer/on` to turn the display light on.
